@@ -1,0 +1,43 @@
+name: daily-upload
+
+# Posts the next queued Umami Daily short, once a day at 01:00 Cairo (23:00 UTC).
+# Queue and state live in the repo so the drain survives a re-run: queue.json is the
+# list of finished videos still to post, posted.json is the history.
+
+on:
+  schedule: [{cron: "0 23 * * *"}]
+  workflow_dispatch:
+    inputs:
+      privacy:
+        description: "Privacy for this run (public | private). Default public."
+        default: "public"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Upload the next queued short
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          PRIVACY: ${{ github.event.inputs.privacy || 'public' }}
+        run: python3 upload_daily.py
+      - name: Commit the drained queue
+        if: always()
+        run: |
+          git config user.name "umami-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add queue.json posted.json
+          git commit -m "queue: post $(date -u +%Y-%m-%d)" || echo "nothing to commit"
+          git push
